@@ -6,6 +6,10 @@ import "leaflet/dist/leaflet.css"
 
 import RAW_COMMUNITY_AREAS from "../../../data/raw/community-areas.geojson"
 
+function titleCase(s){
+    return s.toLowerCase().split(" ").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+}
+
 function YearSelect({ setFilterVal }) {
   // Filter by the permit issue year for each restaurant
   const startYear = 2026
@@ -37,43 +41,76 @@ function YearSelect({ setFilterVal }) {
 }
 
 export default function RestaurantPermitMap() {
-  const communityAreaColors = ["#eff3ff", "#bdd7e7", "#6baed6", "#2171b5"]
+  //the first of the provided colors didn't really show up
+  const communityAreaColors = ["#080808","#51127c","#b73779", "#fc8961"];
+  const [maxNumPermits, setMaxNumPermits] = useState(0);
+  const [totalNumPermits, setTotalNumPermits] = useState(0);
+  const [maxNumPermitsAreaName, setMaxNumPermitsAreaName] = useState("");
+  const [currentYearData, setCurrentYearData] = useState([]);
+  const [year, setYear] = useState(2026);
 
-  const [currentYearData, setCurrentYearData] = useState([])
-  const [year, setYear] = useState(2026)
-
-  const yearlyDataEndpoint = `/map-data/?year=${year}`
+  const yearlyDataEndpoint = `/map-data/?year=${year}`;
 
   useEffect(() => {
-    fetch()
-      .then((res) => res.json())
-      .then((data) => {
-        /**
-         * TODO: Fetch the data needed to supply to map with data
-         */
-      })
-  }, [yearlyDataEndpoint])
-
+      let ignore = false;
+      fetch(yearlyDataEndpoint)
+        .then((res) => res.json())
+        .then((data) => {
+          if (!ignore){
+              setCurrentYearData(data);
+              let tempMaxNumPermits = 0;
+              let tempTotalNumPermits = 0;
+              let tempMaxNumPermitsAreaName = "";
+              for (const commArea of data) {
+                  if (commArea.num_permits > tempMaxNumPermits){
+                      tempMaxNumPermitsAreaName = titleCase(commArea.name);
+                  }
+                  else if (commArea.num_permits === tempMaxNumPermits){
+                      tempMaxNumPermitsAreaName += ", " + titleCase(commArea.name);
+                  }
+                  tempMaxNumPermits = Math.max(tempMaxNumPermits, commArea.num_permits);
+                  tempTotalNumPermits += commArea.num_permits;
+              }
+              setMaxNumPermits(tempMaxNumPermits);
+              setTotalNumPermits(tempTotalNumPermits);
+              setMaxNumPermitsAreaName(tempMaxNumPermitsAreaName);
+          }
+      });
+    return () => {
+        ignore = true;
+    };
+  }, [yearlyDataEndpoint]);
 
   function getColor(percentageOfPermits) {
-    /**
-     * TODO: Use this function in setAreaInteraction to set a community 
-     * area's color using the communityAreaColors constant above
-     */
+      //a bit too much of the lowest level with even spacing...
+      return percentageOfPermits > 0.7 ? communityAreaColors[3] :
+             percentageOfPermits > 0.4 ? communityAreaColors[2] :
+             percentageOfPermits > 0.2 ? communityAreaColors[1] :
+             communityAreaColors[0];
   }
 
   function setAreaInteraction(feature, layer) {
-    /**
-     * TODO: Use the methods below to:
-     * 1) Shade each community area according to what percentage of 
-     * permits were issued there in the selected year
-     * 2) On hover, display a popup with the community area's raw 
-     * permit count for the year
-     */
-    layer.setStyle()
-    layer.on("", () => {
-      layer.bindPopup("")
-      layer.openPopup()
+    //change - currentYearData SHOULD be a list in best practice. Find the right community in a loop here I suppose
+    let dataFeature = {};
+    let commLocated = false;
+    let featureColor = "";
+    for (const commArea of currentYearData) {
+        if (feature.properties.community === commArea.name) {
+            dataFeature = commArea;
+            commLocated = true;
+            break;
+        }
+    }
+
+    if (!commLocated){
+        console.warn("Community area " + feature.properties.community + " not found!");
+        dataFeature.num_permits = 0;
+    }
+    featureColor = getColor(dataFeature.num_permits/maxNumPermits);
+    layer.setStyle({color: featureColor});
+    layer.on("mouseover", () => {
+      layer.bindPopup(titleCase(String(feature.properties.community))+": "+dataFeature.num_permits + " permits issued");
+      layer.openPopup();
     })
   }
 
@@ -81,11 +118,10 @@ export default function RestaurantPermitMap() {
     <>
       <YearSelect filterVal={year} setFilterVal={setYear} />
       <p className="fs-4">
-        Restaurant permits issued this year: {/* TODO: display this value */}
+        Restaurant permits issued this year: {totalNumPermits}
       </p>
       <p className="fs-4">
-        Maximum number of restaurant permits in a single area:
-        {/* TODO: display this value */}
+        Maximum number of restaurant permits in a single area: {maxNumPermits} ({maxNumPermitsAreaName})
       </p>
       <MapContainer
         id="restaurant-map"
